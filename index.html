@@ -1,0 +1,293 @@
+﻿<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff8e8">
+  <meta name="description" content="Contador de puntos para Munchkin con historial guardado en tu dispositivo.">
+  <title>Contador Munchkin</title>
+  <style>
+    :root {
+      font-family: system-ui, sans-serif;
+      color: #281b34;
+      background: #fff8e8;
+      color-scheme: light;
+      --ink: #281b34;
+      --paper: #fff8e8;
+      --plum: #35204b;
+      --lilac: #e5dcff;
+      --gold: #fbd16d;
+      --line: #cabdcb;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; touch-action: manipulation; }
+    button:disabled { cursor: default; background: #eee7ee; color: #63586b; box-shadow: none; }
+    :focus-visible { outline: 3px solid #7550ae; outline-offset: 4px; }
+    [hidden] { display: none !important; }
+
+    .viewport { position: fixed; inset: 0; overflow: auto; }
+    .viewport.flipped { transform: rotate(180deg); }
+    .page {
+      max-width: 42rem;
+      margin: auto;
+      padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+        max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    }
+
+    .top, .history-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+      flex-wrap: wrap;
+    }
+    .top { margin-bottom: 1rem; }
+    h1, h2, p { margin: 0; }
+    h1, h2 { font-family: Georgia, serif; }
+    h1 { font-size: clamp(1.7rem, 6vw, 2.45rem); line-height: 1; letter-spacing: -.045em; }
+    h2 { font-size: 1.55rem; }
+    .utility {
+      border: 1px solid var(--line);
+      background: transparent;
+      border-radius: .45rem;
+      min-height: 2.75rem;
+      padding: .45rem .7rem;
+      font-size: .875rem;
+      font-weight: 700;
+    }
+    .utility[aria-pressed="true"] { background: var(--lilac); border-color: var(--ink); }
+    .scoreboard {
+      background: var(--plum);
+      color: var(--paper);
+      text-align: center;
+      border-radius: 1rem 1rem .4rem .4rem;
+      padding: clamp(1rem, 5vw, 1.9rem) .75rem;
+      border-bottom: 5px solid var(--gold);
+    }
+    .score-label { font-weight: 700; }
+    .score {
+      display: block;
+      font: 700 clamp(5rem, 22vw, 9rem)/.97 Georgia, serif;
+      font-variant-numeric: lining-nums tabular-nums;
+      overflow-wrap: anywhere;
+      margin-top: .1em;
+    }
+    .score.compact { font-size: clamp(1.8rem, 8vw, 3.8rem); }
+    .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: .85rem 0; }
+    .action, .subtract {
+      border: 2px solid var(--ink);
+      border-radius: .55rem;
+      box-shadow: 0 3px 0 var(--ink);
+      font-weight: 750;
+    }
+    .action { min-height: clamp(6rem, 20vw, 7.5rem); padding: .55rem; background: var(--lilac); }
+    .action.add { background: var(--gold); }
+    .action strong { display: block; font: bold clamp(2.35rem, 10vw, 3.5rem)/1 Georgia, serif; }
+    .action span { display: block; margin-top: .2rem; }
+    .action:active:not(:disabled), .subtract:active:not(:disabled) { box-shadow: none; transform: translateY(3px); }
+
+    .custom {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: .5rem .75rem;
+      align-items: end;
+      margin: 1.3rem 0 1.6rem;
+    }
+    .custom label { grid-column: 1 / -1; font-weight: 700; }
+    .custom input, .subtract { min-height: 3.5rem; min-width: 0; }
+    .custom input {
+      background: #fffdf7;
+      border: 1px solid #786884;
+      border-radius: .5rem;
+      padding: .6rem .75rem;
+      font-size: 1.125rem;
+    }
+    .subtract { background: var(--plum); color: var(--paper); padding: .5rem .65rem; }
+    .feedback { grid-column: 1 / -1; font-size: .875rem; color: #742a3c; }
+
+    .history { border-top: 1px solid var(--line); padding-top: .9rem; }
+    .history-list { list-style: none; padding: 0; margin: .5rem 0 0; }
+    .history-list li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: .2rem .6rem;
+      align-items: center;
+      padding: .7rem 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .history-list strong { overflow-wrap: anywhere; }
+    .history-list time, .empty { color: #5b4d65; }
+    .history-list time { font-size: .875rem; }
+    .history-list .total { grid-column: 1 / -1; font-size: .875rem; color: #5b4d65; }
+    .empty { margin-top: .65rem; }
+    #storage-warning { margin: .75rem 0; }
+  </style>
+</head>
+<body>
+  <div class="viewport" id="viewport">
+    <main class="page">
+      <header class="top">
+        <h1>Contador Munchkin</h1>
+        <button class="utility" id="flip" type="button" aria-pressed="false">Girar 180°</button>
+      </header>
+
+      <section aria-label="Marcador">
+        <div class="scoreboard">
+          <p class="score-label" id="score-label">Puntos</p>
+          <output class="score" id="score" aria-labelledby="score-label" aria-live="polite">1</output>
+        </div>
+
+        <div class="actions">
+          <button class="action" id="minus" type="button" aria-label="Restar un punto"><strong aria-hidden="true">−1</strong><span>Restar</span></button>
+          <button class="action add" id="plus" type="button" aria-label="Sumar un punto"><strong aria-hidden="true">+1</strong><span>Sumar</span></button>
+        </div>
+
+        <form class="custom" id="custom">
+          <label for="amount">Cantidad a sustraer</label>
+          <input id="amount" name="amount" type="text" inputmode="numeric" pattern="[0-9]+" required
+            placeholder="Ej. 3" autocomplete="off" aria-describedby="feedback">
+          <button class="subtract" id="subtract" type="submit">Sustraer</button>
+          <p class="feedback" id="feedback" role="status" hidden></p>
+        </form>
+
+        <p class="feedback" id="storage-warning" role="status" hidden>Este navegador no permite guardar los cambios.</p>
+      </section>
+
+      <section class="history" aria-labelledby="history-title">
+        <div class="history-head">
+          <h2 id="history-title">Movimientos</h2>
+          <button class="utility" id="reset" type="button" hidden>Nueva partida</button>
+        </div>
+        <p class="empty" id="empty">Los cambios de puntos aparecen acá.</p>
+        <ol class="history-list" id="history"></ol>
+      </section>
+    </main>
+  </div>
+  <script>
+    const storageKey = 'munchkin-counter-v1';
+    const initialScore = 1;
+    const score = document.querySelector('#score');
+    const viewport = document.querySelector('#viewport');
+    const flip = document.querySelector('#flip');
+    const plus = document.querySelector('#plus');
+    const minus = document.querySelector('#minus');
+    const subtract = document.querySelector('#subtract');
+    const custom = document.querySelector('#custom');
+    const amount = document.querySelector('#amount');
+    const reset = document.querySelector('#reset');
+    const history = document.querySelector('#history');
+    const empty = document.querySelector('#empty');
+    const feedback = document.querySelector('#feedback');
+    const storageWarning = document.querySelector('#storage-warning');
+    const dateFormat = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+    const numberFormat = new Intl.NumberFormat('es-AR');
+    let state = readState();
+
+    function readState() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (saved && Number.isSafeInteger(saved.points) && saved.points >= initialScore &&
+            typeof saved.flipped === 'boolean' && Array.isArray(saved.moves)) {
+          return saved;
+        }
+      } catch {
+        storageWarning.hidden = false;
+      }
+      return { points: initialScore, flipped: false, moves: [] };
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(state));
+        storageWarning.hidden = true;
+      } catch {
+        storageWarning.hidden = false;
+      }
+    }
+
+    function setFeedback(message = '') {
+      feedback.textContent = message;
+      feedback.hidden = !message;
+    }
+
+    function render() {
+      score.value = numberFormat.format(state.points);
+      score.classList.toggle('compact', score.value.length > 5);
+      viewport.classList.toggle('flipped', state.flipped);
+      flip.setAttribute('aria-pressed', String(state.flipped));
+      plus.disabled = state.points === Number.MAX_SAFE_INTEGER;
+      minus.disabled = subtract.disabled = amount.disabled = state.points === initialScore;
+      empty.hidden = state.moves.length > 0;
+      reset.hidden = !empty.hidden;
+
+      const rows = state.moves.map(({ delta, points, timestamp }) => {
+        const row = document.createElement('li');
+        const change = document.createElement('strong');
+        const time = document.createElement('time');
+        const total = document.createElement('span');
+        change.textContent = (delta > 0 ? '+' : '−') + numberFormat.format(Math.abs(delta));
+        time.dateTime = timestamp;
+        time.textContent = dateFormat.format(new Date(timestamp));
+        total.className = 'total';
+        total.textContent = 'Total: ' + numberFormat.format(points);
+        row.append(change, time, total);
+        return row;
+      });
+      history.replaceChildren(...rows);
+    }
+
+    function move(delta) {
+      const points = state.points + delta;
+      if (points < initialScore) {
+        setFeedback('Podés sustraer hasta ' + numberFormat.format(state.points - initialScore) + '. El mínimo es 1.');
+        return false;
+      }
+      state.points = points;
+      state.moves.unshift({ delta, points, timestamp: new Date().toISOString() });
+      setFeedback();
+      save();
+      render();
+      return true;
+    }
+
+    plus.addEventListener('click', () => move(1));
+    minus.addEventListener('click', () => move(-1));
+    custom.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const quantity = Number(amount.value);
+      if (!Number.isSafeInteger(quantity) || quantity < 1) {
+        setFeedback('Ingresá una cantidad entera mayor que cero.');
+        return;
+      }
+      if (move(-quantity)) amount.value = '';
+    });
+    amount.addEventListener('input', () => setFeedback());
+    flip.addEventListener('click', () => {
+      state.flipped = !state.flipped;
+      viewport.scrollTop = 0;
+      save();
+      render();
+    });
+    reset.addEventListener('click', () => {
+      if (!confirm('¿Empezar una partida nueva y borrar los movimientos?')) return;
+      state = { points: initialScore, flipped: state.flipped, moves: [] };
+      amount.value = '';
+      setFeedback();
+      save();
+      render();
+      plus.focus();
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key !== storageKey && event.key !== null) return;
+      state = readState();
+      setFeedback();
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
